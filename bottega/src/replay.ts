@@ -52,9 +52,9 @@ import { isSpeaking, personSays } from "@bottega/core/roles.ts";
 import type { StepReport } from "@bottega/core/step.ts";
 import { envStore } from "@bottega/core/store.ts";
 import { type Order, type Workspace, type WorkspaceConfig, WorkspaceError } from "@bottega/core/workspace.ts";
+import type { Runtime } from "@bottega/loop/runtime.ts";
 import { step } from "./loop.ts";
 import { FAUX_PROVIDER } from "./models.ts";
-import type { Runtime } from "./runtime.ts";
 
 /** How one replayed step compared with the one it was replaying. */
 export interface ReplayStep {

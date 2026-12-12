@@ -18,10 +18,15 @@ import { installStandardApps } from "@bottega/apps/index.ts";
 import { bootstrapWorkspace } from "@bottega/core/actions.ts";
 import { REFUSED, renderFrame, STALL_STOP } from "@bottega/core/render.ts";
 import { personSays, transcript } from "@bottega/core/roles.ts";
+import { beginStep } from "@bottega/core/step.ts";
 import type { Frame } from "@bottega/core/trajectory.ts";
 import { Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
+import type { AssistantMessage, Usage } from "@earendil-works/pi-ai";
+import { clampMaxTokensToContext } from "@earendil-works/pi-ai/api/simple-options";
+import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { runSession, setRetryDelays, step } from "./loop.ts";
+import { outputCap, resolveTarget } from "./models.ts";
 
 installStandardApps();
 
@@ -225,6 +230,31 @@ describe("an answer cut at the output limit", () => {
 		const workdir = ws.data.config.workdir;
 		assert.equal(existsSync(join(workdir, "cut.txt")), false);
 		assert.equal(readFileSync(join(workdir, "whole.txt"), "utf8"), "the whole file");
+	});
+
+	test("leaves the next request its output allowance: the cut answers are on the bill, not on the answer kept", async () => {
+		// pi-ai fits each request's output limit to the window by the usage of the
+		// last answer in it, taken as the size of the prompt so far. On
+		// Terminal-Bench 4.1 (2026-11-30) three deepseek-v4.1-flash runs at a 1M
+		// window kept an answer carrying its step's two ~550k-token requests, and
+		// every request after it was let write one token. Here one request is half
+		// the faux model's 128k window, as theirs were of a million.
+		const ws = await session(["stop: length\nthink: on and on", 'action: ls {"path": "."}']);
+		personSays(ws, "word ".repeat(52_000), 0);
+		ws.data.viewport.room = 120_000;
+		ws.save();
+		await step(ws);
+
+		const { model } = resolveTarget(ws.data.config, "");
+		const next = beginStep(ws);
+		const cap = outputCap(model.maxTokens);
+		const request = normalizeContext({ systemPrompt: next.systemPrompt, messages: next.messages });
+		assert.equal(clampMaxTokensToContext(model, request, cap), cap);
+		// Both requests are still paid for.
+		const kept = ws.data.record?.entries.findLast((entry) => entry.kind === "answer")?.message as AssistantMessage;
+		const prompt = (usage: Usage) => usage.input + usage.cacheRead + usage.cacheWrite;
+		const bill = ws.totalUsage();
+		assert.ok(bill && prompt(bill) >= 2 * prompt(kept.usage), "the cut answer's request is not on the bill");
 	});
 });
 

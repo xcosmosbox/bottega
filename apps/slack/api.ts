@@ -1,6 +1,7 @@
-/** Slack, as an argv builder and a JSON reader.
+/** Slack, as a request builder and a JSON reader.
  *
- * The transport is `curl` against Slack's Web API, and that is a deliberate
+ * The transport is Slack's Web API, asked through core's `request` — `curl` on
+ * a machine, `fetch` in a runtime without one — and that is a deliberate
  * choice rather than a stopgap. "The Slack CLI" is not one program — the
  * official `slack` is for building and deploying Slack *apps* and cannot read a
  * channel, and the community wrappers disagree with each other about argv, about
@@ -31,8 +32,8 @@
  * scope this no longer asks for.
  */
 
-import { type Backend, BackendError, type Channel, type Message, run } from "@bottega/channels/backend.ts";
-import { type Static, Type } from "@bottega/core/app.ts";
+import { type Backend, BackendError, type Channel, type Message } from "@bottega/channels/backend.ts";
+import { type HttpRequest, request, type Static, Type } from "@bottega/core/app.ts";
 
 const DEFAULT_API = "https://slack.com/api";
 
@@ -74,52 +75,35 @@ function api(settings: SlackConfig): string {
 const WHERE = "the bot token in Settings › Apps › Slack";
 
 /**
- * One call: the argv to spawn, and what to feed it on stdin.
- *
- * The token goes on stdin, never on the command line. Anything in argv is
- * readable by every process of the same user for as long as curl runs, and a
- * bearer token is the whole permission model; `-H @-` has curl read the header
- * from stdin instead, so the secret never leaves this process except down a pipe.
+ * One call. The token rides as a secret header, which on a machine goes down
+ * curl's stdin and never onto the command line: anything in argv is readable
+ * by every process of the same user for as long as curl runs, and a bearer
+ * token is the whole permission model.
  */
-interface Call {
-	argv: string[];
-	input: string;
-}
+type Call = HttpRequest;
 
-function call({ argv, input }: Call): Promise<string> {
-	return run(argv, undefined, input);
-}
+const call = request;
 
-function authorization(settings: SlackConfig): string {
-	// Nothing is spawned for a token that is not there: `curl` would send
+function authorization(settings: SlackConfig): Record<string, string> {
+	// Nothing is sent for a token that is not there: the request would carry
 	// `Bearer ` and Slack would answer `not_authed`, which says less than this.
 	if (!settings.token) throw new BackendError(`slack: no token — set ${WHERE}`);
-	return `Authorization: Bearer ${settings.token}`;
+	return { Authorization: `Bearer ${settings.token}` };
 }
 
 function get(settings: SlackConfig, method: string, params: Record<string, string>): Call {
 	const query = new URLSearchParams(params).toString();
 	const url = query ? `${api(settings)}/${method}?${query}` : `${api(settings)}/${method}`;
-	return { argv: ["curl", "-sS", "-H", "@-", url], input: authorization(settings) };
+	return { url, secrets: authorization(settings) };
 }
 
 function send(settings: SlackConfig, method: string, body: Record<string, unknown>): Call {
 	return {
-		argv: [
-			"curl",
-			"-sS",
-			"-X",
-			"POST",
-			"-H",
-			"@-",
-			"-H",
-			"Content-Type: application/json; charset=utf-8",
-			// One argument, whatever is in it. This is why the contract is argv.
-			"-d",
-			JSON.stringify(body),
-			`${api(settings)}/${method}`,
-		],
-		input: authorization(settings),
+		url: `${api(settings)}/${method}`,
+		method: "POST",
+		headers: { "Content-Type": "application/json; charset=utf-8" },
+		secrets: authorization(settings),
+		body: JSON.stringify(body),
 	};
 }
 

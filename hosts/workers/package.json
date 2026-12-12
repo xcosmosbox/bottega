@@ -1,0 +1,45 @@
+{
+	"name": "@bottega/workers",
+	"version": "0.3.11",
+	"private": true,
+	"description": "bottega in a Cloudflare Durable Object — the world from core, its files kept in the object's SQLite",
+	"keywords": [
+		"cloudflare",
+		"workers",
+		"durable-objects",
+		"agent",
+		"harness"
+	],
+	"license": "Apache-2.0",
+	"author": "Richard Chien <stdrc@outlook.com>",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/botiverse/bottega.git"
+	},
+	"homepage": "https://github.com/botiverse/bottega#readme",
+	"bugs": {
+		"url": "https://github.com/botiverse/bottega/issues"
+	},
+	"type": "module",
+	"exports": {
+		"./*": "./*"
+	},
+	"engines": {
+		"node": ">=24"
+	},
+	"scripts": {
+		"check": "tsc --noEmit",
+		"test": "node --test *.test.ts"
+	},
+	"dependencies": {
+		"@bottega/core": "workspace:*",
+		"@bottega/loop": "workspace:*",
+		"@earendil-works/pi-ai": "^1.7.0"
+	},
+	"devDependencies": {
+		"@bottega/app-chat": "workspace:*",
+		"@bottega/app-notes": "workspace:*",
+		"@types/node": "^26.6.5",
+		"typescript": "^7.0.2"
+	}
+}

@@ -1,7 +1,7 @@
-/** Discord, as an argv builder and a JSON reader.
+/** Discord, as a request builder and a JSON reader.
  *
- * The channels app over Discord's REST API through `curl`, the way the Slack
- * adapter is over Slack's: the same four questions — which channels, what was
+ * The channels app over Discord's REST API through core's `request`, the way
+ * the Slack adapter is over Slack's: the same four questions — which channels, what was
  * said, say this, who is who — answered in Discord's shapes. A Discord bot
  * sees the channels of the servers it was invited to, so the one thing to
  * name is the server; the token says who the bot is.
@@ -12,8 +12,8 @@
  * themselves, so `join` is not offered.
  */
 
-import { type Backend, BackendError, type Channel, type Message, run } from "@bottega/channels/backend.ts";
-import { type Static, Type } from "@bottega/core/app.ts";
+import { type Backend, BackendError, type Channel, type Message } from "@bottega/channels/backend.ts";
+import { type HttpRequest, request, type Static, Type } from "@bottega/core/app.ts";
 
 const DEFAULT_API = "https://discord.com/api/v10";
 
@@ -41,51 +41,36 @@ export type DiscordConfig = Static<typeof config>;
 
 const WHERE = "the bot token in Settings › Apps › Discord";
 
-interface Call {
-	argv: string[];
-	input: string;
-}
+type Call = HttpRequest;
 
 function api(settings: DiscordConfig): string {
 	return settings.baseUrl || DEFAULT_API;
 }
 
-/** The token goes down stdin as a header, never on the command line. */
-function authorization(settings: DiscordConfig): string {
+/** The token is a secret header: on a machine it goes down curl's stdin, never onto the command line. */
+function authorization(settings: DiscordConfig): Record<string, string> {
 	if (!settings.token) throw new BackendError(`discord: no token — set ${WHERE}`);
-	return `Authorization: Bot ${settings.token}`;
+	return { Authorization: `Bot ${settings.token}` };
 }
 
 function get(settings: DiscordConfig, path: string, params: Record<string, string> = {}): Call {
 	const query = new URLSearchParams(params).toString();
-	return {
-		argv: ["curl", "-sS", "-H", "@-", `${api(settings)}${path}${query ? `?${query}` : ""}`],
-		input: authorization(settings),
-	};
+	return { url: `${api(settings)}${path}${query ? `?${query}` : ""}`, secrets: authorization(settings) };
 }
 
 function send(settings: DiscordConfig, path: string, body: Record<string, unknown>): Call {
 	return {
-		argv: [
-			"curl",
-			"-sS",
-			"-X",
-			"POST",
-			"-H",
-			"@-",
-			"-H",
-			"Content-Type: application/json",
-			"-d",
-			JSON.stringify(body),
-			`${api(settings)}${path}`,
-		],
-		input: authorization(settings),
+		url: `${api(settings)}${path}`,
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		secrets: authorization(settings),
+		body: JSON.stringify(body),
 	};
 }
 
 /** Discord answers a refusal with a JSON body carrying `message` and `code`; read it rather than trust the exit. */
 async function json<T>(call: Call): Promise<T> {
-	const raw = await run(call.argv, undefined, call.input);
+	const raw = await request(call);
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(raw);

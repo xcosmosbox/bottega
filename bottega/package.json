@@ -56,6 +56,7 @@
 		"@bottega/core": "workspace:*",
 		"@bottega/host": "workspace:*",
 		"@bottega/install": "workspace:*",
+		"@bottega/loop": "workspace:*",
 		"@bottega/mcp": "workspace:*",
 		"@bottega/ui": "workspace:*",
 		"@earendil-works/pi-ai": "^1.7.0",

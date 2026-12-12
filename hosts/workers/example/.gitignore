@@ -1,0 +1,3 @@
+# What wrangler leaves while the example runs, and the key it reads locally.
+.wrangler/
+.dev.vars

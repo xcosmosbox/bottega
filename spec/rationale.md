@@ -184,9 +184,9 @@ Two kinds of app, by where the truth is:
 - **It is local.** Then the question is who else sees it, and the app answers
   by choosing a scope: `ctx.dataDir("session" | "project" | "machine")` is a
   directory that is this app's alone at that reach, never beside the code,
-  and `shared(path, make)` is a JSON document several processes work on —
-  `update` is read-change-write under a lock and written by rename; `stamp`
-  is cheap and moves when the document does.
+  and `shared(path, make, ctx.disk)` is a JSON document several processes
+  work on — `update` is read-change-write under a lock and written whole;
+  `stamp` is cheap and moves when the document does.
 
 Nobody is told when another writes. A window compares the stamp in `onStep`
 and draws itself again, which is the rule the rest of the design already

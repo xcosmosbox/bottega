@@ -7,7 +7,6 @@
  * would mean, so switching backends does not change what the app is.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Actor, noSuch, projectDirOf, type Workspace } from "@bottega/core/app.ts";
 import { type Backend, type Item, trackerApp } from "@bottega/tracker/index.ts";
@@ -22,10 +21,10 @@ function fileOf(ws: Workspace): string {
 }
 
 function read(ws: Workspace): File {
-	const path = fileOf(ws);
-	if (!existsSync(path)) return { next: 1, items: [] };
+	const text = ws.disk.read(fileOf(ws));
+	if (text === undefined) return { next: 1, items: [] };
 	try {
-		const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<File>;
+		const parsed = JSON.parse(text) as Partial<File>;
 		return {
 			next: typeof parsed.next === "number" ? parsed.next : 1,
 			items: Array.isArray(parsed.items) ? parsed.items : [],
@@ -36,9 +35,7 @@ function read(ws: Workspace): File {
 }
 
 function write(ws: Workspace, file: File): void {
-	const path = fileOf(ws);
-	mkdirSync(join(path, ".."), { recursive: true });
-	writeFileSync(path, `${JSON.stringify(file, null, "\t")}\n`);
+	ws.disk.write(fileOf(ws), `${JSON.stringify(file, null, "\t")}\n`);
 }
 
 const now = () => Math.floor(Date.now() / 1000);

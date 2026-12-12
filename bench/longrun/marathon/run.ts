@@ -26,10 +26,10 @@ import { personSays, transcript } from "@bottega/core/roles.ts";
 import { envStore } from "@bottega/core/store.ts";
 import type { Workspace, WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { loadKeys } from "@bottega/host/store.ts";
+import type { Runtime } from "@bottega/loop/runtime.ts";
 import { screenFor, sizeRoom } from "bottega/config.ts";
 import { step } from "bottega/loop.ts";
 import { routeThroughEnvProxy } from "bottega/proxy.ts";
-import type { Runtime } from "bottega/runtime.ts";
 import { addUsage, dropFiles, judge, noUsage, prepare, routingOf } from "./drive.ts";
 import { snapshot, type Task } from "./week.ts";
 

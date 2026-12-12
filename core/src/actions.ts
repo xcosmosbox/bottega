@@ -23,6 +23,7 @@ import {
 	getApp,
 	missingConfig,
 	type OpenOptions,
+	runsOn,
 	toolName,
 	toolOf,
 	type Verb,
@@ -39,6 +40,7 @@ import {
 	type WindowState,
 	Workspace,
 	type WorkspaceConfig,
+	WorkspaceError,
 } from "./workspace.ts";
 
 export interface ActionResult {
@@ -348,6 +350,9 @@ export async function bootstrapWorkspace(
 	config: WorkspaceConfig,
 	options: { store: Store; budget?: number; cwd?: string; bare?: boolean },
 ): Promise<Workspace> {
+	for (const app of enabledApps(config.apps)) {
+		if (!runsOn(options.store, app)) throw new WorkspaceError(`${app.name} needs a machine, and this runtime has none`);
+	}
 	const ws = Workspace.create(options.store, name, config, options.cwd);
 	if (options.budget !== undefined) ws.data.viewport.budget = options.budget;
 	// Each app says whether it starts open. Naming them here instead meant a new
@@ -374,7 +379,9 @@ export async function setApps(ws: Workspace, apps: string[]): Promise<void> {
 	for (const name of next) {
 		// Fail before anything is closed: an unknown app, or one that cannot
 		// run until the person gives it what it needs.
-		const missing = missingConfig(ws.store, getApp(name));
+		const app = getApp(name);
+		if (!runsOn(ws.store, app)) throw new Error(`${name} needs a machine, and this session has none`);
+		const missing = missingConfig(ws.store, app);
 		if (missing.length) throw new Error(`${name} needs ${missing.join(", ")} — set it up first`);
 	}
 	const gone = new Set(ws.data.config.apps.filter((name) => !next.includes(name)));
@@ -733,7 +740,7 @@ export async function personActs(ws: Workspace, call: ToolCall): Promise<ActionR
 		call.name === "app"
 			? String(call.arguments?.app ?? "app")
 			: (verbIndex(ws.data.config.apps).get(call.name)?.app.name ?? "screen");
-	notify(ws.root, owner, {
+	notify(ws, owner, {
 		subject: call.name,
 		line: `${call.name} → ${result.note}`,
 		urgency: "wake",

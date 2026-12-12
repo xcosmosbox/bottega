@@ -18,6 +18,7 @@ import { type Ctx, ctxOf, enabledApps, getApp, hasApp, pinRoom, toolName, usageO
 
 type AnyApp = ReturnType<typeof getApp>;
 
+import { hasMachine } from "./store.ts";
 import type { Frame, FrameWindow } from "./trajectory.ts";
 import type { Order, WindowState, Workspace } from "./workspace.ts";
 
@@ -353,7 +354,8 @@ export function renderScreen(ws: Workspace): { text: string; tail: number } {
 
 	// Everything above the windows must be invariant across steps, or the whole
 	// body misses the cache on line one.
-	const parts = screenBody(config.workdir, appsBlock(ws), blocks);
+	// A runtime with no machine has no directory the agent could work in, and saying one would send it looking.
+	const parts = screenBody(hasMachine(ws.store) ? config.workdir : undefined, appsBlock(ws), blocks);
 	const before = parts.slice(0, -1).reduce((sum, part) => sum + part.length + 2, 0);
 	const last = config.order === "spatial" ? -1 : visible.findIndex((win) => paintsLast(ws, win));
 	const tail =

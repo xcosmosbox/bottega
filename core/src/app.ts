@@ -15,25 +15,15 @@
  * workspace ignores the rest.
  */
 
-import {
-	closeSync,
-	existsSync,
-	mkdirSync,
-	openSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	statSync,
-	writeFileSync,
-} from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import type { Tool } from "@earendil-works/pi-ai";
 import { type Static, type TSchema, type TUnsafe, Type } from "typebox";
+import { type Disk, files } from "./disk.ts";
 import { notify } from "./inbox.ts";
 import { setMaxContentSource, setMinContentSource, setPinnedSource } from "./layout.ts";
 import { isClosed } from "./operator.ts";
 import { lineCost } from "./render.ts";
-import { configVar, type Store } from "./store.ts";
+import { configVar, hasMachine, type Store } from "./store.ts";
 import { type Anchor, MIN_WINDOW_BUDGET, type WindowState, Workspace } from "./workspace.ts";
 
 class AppError extends Error {}
@@ -89,9 +79,17 @@ export interface Ctx<C = Record<string, unknown>> {
 	 * The directory that is this app's alone at a scope, never beside the app's
 	 * code: an update replaces the code and leaves this. A session's is in the
 	 * session; a project's and the machine's are under `store.shared`, so every
-	 * runtime here sees them. Not created until something is written.
+	 * runtime here sees them. Not created until something is written. It is on
+	 * `disk`, and is a directory a program can open only where that is this
+	 * machine's files: an app that hands it to one needs the machine.
 	 */
 	dataDir(scope: Scope): string;
+	/**
+	 * What the session is written on, for what the app keeps under `dataDir`:
+	 * an app that reads and writes there through this, rather than through
+	 * `node:fs`, runs wherever the session does (`disk.ts`).
+	 */
+	disk: Disk;
 	/**
 	 * Tell this session something happened, signed as this app. Safe to keep
 	 * and call later, from outside any step — a server's notification, a
@@ -306,7 +304,8 @@ export function ctxOf(ws: Workspace, actor: Actor = "agent", app?: Pick<AppDef, 
 		actor,
 		step: ws.data.step,
 		config: app ? resolveConfig(ws.store, app) : {},
-		emit: (event) => notify(ws.root, owner, event),
+		disk: ws.disk,
+		emit: (event) => notify(ws, owner, event),
 		dataDir: (scope) => {
 			if (scope === "session") return join(ws.root, "apps", owner);
 			const base = { ...ws.store, root: ws.store.shared ?? ws.store.root };
@@ -359,6 +358,11 @@ export function resolveConfig(store: Store, app: Pick<AppDef, "name" | "config">
 		if (value !== undefined) values[name] = value;
 	}
 	return values;
+}
+
+/** Whether an app can run in a store's runtime at all, whatever it is given: one that needs a machine needs one there. */
+export function runsOn(store: Pick<Store, "machine">, app: Pick<AppDef, "machine">): boolean {
+	return !app.machine || hasMachine(store);
 }
 
 /** The required settings an app is missing, by name; empty when it can run. */
@@ -463,6 +467,14 @@ export interface AppDef<
 	 * state is the harness itself (`turn.ts`). Not offered where apps are picked.
 	 */
 	builtin?: boolean;
+	/**
+	 * The app works on this machine: it runs programs, or reads and writes the
+	 * working directory's files. A runtime without a machine (`Store.machine`)
+	 * will not enable it. Absent, the app keeps to its windows, to what it
+	 * keeps on the session's disk (`ctx.disk`) and to the network, and runs
+	 * wherever a session does.
+	 */
+	machine?: boolean;
 	/**
 	 * Registered so that a host can name it — `--apps`, `BOTTEGA_APPS` — and
 	 * offered nowhere a person picks apps: an app for a run with nobody in it,
@@ -796,10 +808,10 @@ export function projectDirOf(ws: Workspace): string {
 
 /**
  * A JSON document more than one process works on: two agents in two sessions,
- * and the person's hands in a third. `update` is read-change-write under a
- * lock, written by rename, so no writer sees half of another's; `stamp` is
- * cheap and changes whenever the document does, so a window can ask in
- * `onStep` whether what it drew is still what is there.
+ * and the person's hands in a third. `update` is read-change-write under the
+ * disk's lock, and the disk writes whole, so no writer sees half of
+ * another's; `stamp` is cheap and changes whenever the document does, so a
+ * window can ask in `onStep` whether what it drew is still what is there.
  */
 export interface Shared<T> {
 	read(): T;
@@ -809,38 +821,17 @@ export interface Shared<T> {
 	stamp(): string;
 }
 
-const LOCK_STALE_MS = 5000;
-const LOCK_WAIT_MS = 3000;
-
-function locked<R>(path: string, body: () => R): R {
-	const lock = `${path}.lock`;
-	const deadline = Date.now() + LOCK_WAIT_MS;
-	for (;;) {
-		try {
-			closeSync(openSync(lock, "wx"));
-			break;
-		} catch {
-			// A holder that died leaves its lock behind; past a few seconds it is nobody's.
-			try {
-				if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) rmSync(lock, { force: true });
-			} catch {}
-			if (Date.now() > deadline) throw new AppError(`${path} is held by another session`);
-			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15);
-		}
-	}
-	try {
-		return body();
-	} finally {
-		rmSync(lock, { force: true });
-	}
-}
-
-/** The document at `path`, which `make` starts when nothing is there or what is there does not parse. */
-export function shared<T>(path: string, make: () => T): Shared<T> {
+/**
+ * The document at `path` on `disk`, which `make` starts when nothing is there
+ * or what is there does not parse. An app passes its `ctx.disk`; absent, the
+ * path is on this machine.
+ */
+export function shared<T>(path: string, make: () => T, disk: Disk = files): Shared<T> {
 	const read = (): T => {
-		if (!existsSync(path)) return make();
+		const text = disk.read(path);
+		if (text === undefined) return make();
 		try {
-			return JSON.parse(readFileSync(path, "utf8")) as T;
+			return JSON.parse(text) as T;
 		} catch {
 			return make();
 		}
@@ -848,30 +839,25 @@ export function shared<T>(path: string, make: () => T): Shared<T> {
 	return {
 		read,
 		update(change) {
-			mkdirSync(dirname(path), { recursive: true });
-			return locked(path, () => {
+			return disk.locked(path, () => {
 				const value = read();
 				const result = change(value);
-				const scratch = `${path}.${process.pid}.tmp`;
-				writeFileSync(scratch, `${JSON.stringify(value, null, "\t")}\n`);
-				renameSync(scratch, path);
+				disk.write(path, `${JSON.stringify(value, null, "\t")}\n`);
 				return result;
 			});
 		},
 		stamp() {
-			try {
-				const stat = statSync(path);
-				return `${stat.mtimeMs}:${stat.size}`;
-			} catch {
-				return "";
-			}
+			const stat = disk.stat(path);
+			return stat ? `${stat.modified}:${stat.size}` : "";
 		},
 	};
 }
 
+export { type Disk, files, memoryDisk, type Stat } from "./disk.ts";
 export { childEnv, type Exec, ExecError, type ExecOptions, run, setExec } from "./exec.ts";
 export { hasFeature } from "./features.ts";
+export { curl, fetched, type HttpRequest, request, type Send, setSend } from "./http.ts";
 export { type Account, accountOf, asAccount, isClosed, runAs, spawnAs } from "./operator.ts";
 export { lineCost, NO_ROOM, sliceUnder, takeWithin } from "./render.ts";
-export { configVar, keyVar, type Store } from "./store.ts";
+export { configVar, hasMachine, keyVar, type Store } from "./store.ts";
 export { type Anchor, push, replaceBuffer, type WindowState, type Workspace } from "./workspace.ts";

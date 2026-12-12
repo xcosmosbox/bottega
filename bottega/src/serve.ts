@@ -57,12 +57,12 @@ import type { Turn } from "@bottega/core/app.ts";
 import type { Frame } from "@bottega/core/trajectory.ts";
 import { Workspace, type WorkspaceConfig, WorkspaceError } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
+import { runtimeOf, THINKING_LEVELS, type Thinking } from "@bottega/loop/runtime.ts";
 import { clampThinkingLevel, getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 // Imported, not read beside the module: a bundle of bottega carries its version.
 import manifest from "../package.json" with { type: "json" };
 import { ConfigError, createWorkspace, defaultContext, fitScreen, newWorkspaceConfig } from "./config.ts";
 import { ModelError, resolveTarget } from "./models.ts";
-import { runtimeOf, THINKING_LEVELS, type Thinking } from "./runtime.ts";
 import { type Entry, type Presenter, Session } from "./session.ts";
 import { readSettings } from "./settings.ts";
 

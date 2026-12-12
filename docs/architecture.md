@@ -11,12 +11,12 @@ divided so that it stays that. Why it is designed this way is
 | --- | --- |
 | `core/` | The world: a workspace of windows, the token budget they share, the render that composes them into one screen for the model, the tools it makes of the apps' verbs and the window controls, the two halves of a step around the model call, the recording of steps, and each session's inbox (`inbox.ts`), where what happens while the agent is not looking arrives. Owns one app, the turn (`turn.ts`), whose state is the world itself — what the user and the rest of the world did since the last step, what the agent did since, and `wait`, the verb that ends a turn — in every session and never chosen. Otherwise names no app, reaches no model, and reads nothing of the environment but the host contract (`BOTTEGA_RESULT_FILE`, `BOTTEGA_TRACE_DIR`, `BOTTEGA_TRACE_GIT`). The switches a person may turn on are `features.ts`, each documented there with what it measured; a workspace carries the names it turned on. |
 | `ui/` | What a window is drawn with for a person: the view contract an app's `view.tsx` meets (`view.ts`), the components, the palette. React, loaded only by a host that has a page. |
-| `framework/*` | What turns a declaration into an app, and a package into an installed one. `cli` and `mcp` make an app of a manifest — a command-line program on this machine, an MCP server; `channels` and `tracker` are an app written once over a backend — a chat service, a list of work; `install` fetches a package from a path, a repository or a URL, keeps it under `~/.bottega/apps/` and loads it ([`spec/agent-app.md`](../spec/agent-app.md), and why in [`spec/rationale.md`](../spec/rationale.md)); `host` is what every host on a machine shares — the home, the key file and the apps' settings as a `Store`, and the whole set of apps assembled once. |
+| `framework/*` | What turns a declaration into an app, and a package into an installed one. `cli` and `mcp` make an app of a manifest — a command-line program on this machine, an MCP server; `channels` and `tracker` are an app written once over a backend — a chat service, a list of work; `install` fetches a package from a path, a repository or a URL, keeps it under `~/.bottega/apps/` and loads it ([`spec/agent-app.md`](../spec/agent-app.md), and why in [`spec/rationale.md`](../spec/rationale.md)); `host` is what every host on a machine shares — the home, the key file and the apps' settings as a `Store`, and the whole set of apps assembled once; `loop` is the step a host with a loop of its own takes — one model call, asked again for each way a provider fails it — with a `Driver` for where the model comes from and how the screen is sized. |
 | `apps/*` | The apps that ship, and nothing else. One that is code is a package: `chat`, `files`, `editor`, `terminal`, `notes`, `tasks`, `journal`, `board`, `problem`, `browser`, `slack`, `discord`, `raft`. One that is a manifest is `apps/<name>/agent-app.json` and no other file: git, GitHub, Linear, Notion, Jira, Calendar, Gmail. `@bottega/apps` (`apps/standard`) is the standard set, where the shipped manifests are found, and the tests that need apps to render. |
 | `examples/*` | An app somebody else might have written, outside the workspace on purpose: `handoff`. The installer's tests fetch it into a directory elsewhere and run it. |
-| `bottega/` | The product, and the host with a loop of its own: the step that asks a model, the model wiring and its keys, the desktop that draws two screens, and the command line — what a person runs, and what a bench drives. |
+| `bottega/` | The product, and a host with a loop of its own, `framework/loop` driven by bottega's model wiring and its keys and its screen sizing; the desktop that draws two screens, and the command line — what a person runs, and what a bench drives. |
 | `headless/` | `@botiverse/bottega` on npm: the command line and `bottega serve`, bundled to JavaScript from `bottega/` and what it imports, with no desktop and no React, for a program that runs agents. Its build fails if the bundle imports a package it does not depend on, or if its declarations name the source tree. |
-| `hosts/*` | A host that borrows another program's loop. `pi`: the same world inside pi's loop and terminal, as an extension, with the machine's apps and their settings and its sessions under pi's own directory. It is the check that the contract holds for a loop that is not bottega's, and the second host a bench measures. |
+| `hosts/*` | A host other than bottega. `pi` borrows another program's loop: the same world inside pi's loop and terminal, as an extension, with the machine's apps and their settings and its sessions under pi's own directory. It is the check that the contract holds for a loop that is not bottega's, and the second host a bench measures. `workers` has no machine: a session in a Cloudflare Durable Object, stepped by `framework/loop`, written on the object's SQLite, with the apps the embedding Worker registers. |
 | `bench/` | How hosts are measured: Terminal-Bench through Harbor, an earlier in-process A/B, and hand-written tasks with machine checks. |
 
 ## Dependencies run one way
@@ -24,23 +24,27 @@ divided so that it stays that. Why it is designed this way is
 ```
 bench → bottega  ─┐      headless → bottega (bundled)
         hosts/pi ─┴→ framework/host → apps → framework/{install, cli, mcp, channels, tracker} → core
+        bottega → framework/loop ─────────────────────────────────────────────────────────────→ core
         bottega, apps/*/view.tsx → ui
+  hosts/workers → framework/loop ─────────────────────────────────────────────────────────────→ core
 ```
 
 A host depends on `framework/host` and not on another host: what pi wants of
 bottega is the machine — where the home is, what the person told each app,
-which apps there are — and none of its loop, its model wiring or its
-desktop. Core is a package of its own because a second host is the proof that
-it knows no model and no host, and a package boundary keeps the proof
-honest.
+which apps there are — and none of its loop, its model wiring or its desktop.
+A host with no machine depends on core and the loop alone: a Durable Object
+has no home, no key file and no installed apps, so `hosts/workers` is handed
+its secrets and its apps by the Worker it runs in. Core is a package of its
+own because a second host is the proof that it knows no model and no host, and
+a package boundary keeps the proof honest.
 
 Nothing points back. Core does not know which apps exist, which host is
 running it, or how a model is reached; a change that would teach it any of
 those belongs in the package that knows. A host hands every workspace a
-`Store` (where sessions live, how a secret is answered for), so core owns no
-directory. The one thing it reads from the environment is the host
-contract, because that belongs to the world a bench sets up, not to any one
-host.
+`Store` (where sessions live, what they are written on, whether there is a
+machine, how a secret is answered for), so core owns no directory. The one
+thing it reads from the environment is the host contract, because that belongs
+to the world a bench sets up, not to any one host.
 
 ## An app has two sides
 
@@ -131,9 +135,26 @@ Local state has a scope the app chooses: `ctx.dataDir("session" | "project" |
 for the other two, under `store.shared`, which bottega and pi both point at
 `~/.bottega` so that a project's state is one thing whichever host opened
 it. It is never beside the app's code, which an update replaces.
-`shared(path, make)` is a JSON document written under a lock and by rename,
-with a `stamp` a window compares in `onStep`. The scopes and the reasons are
-§9 of the specification and [`spec/rationale.md`](../spec/rationale.md).
+`shared(path, make, ctx.disk)` is a JSON document written under the disk's
+lock and whole, with a `stamp` a window compares in `onStep`. The scopes and
+the reasons are §9 of the specification and
+[`spec/rationale.md`](../spec/rationale.md).
+
+## What runs where there is no machine
+
+Core reaches the world through three seams, and a host says what is behind
+each. **The disk** (`disk.ts`): every path core and an app keep — the
+snapshot, the logs, what an app keeps under `dataDir` — is read and written
+through `store.disk`, which is the machine's files, laid out as they always
+were, unless the host says otherwise. **Programs** (`exec.ts`): `run` spawns
+one, and `setExec` stands in for all of them. **Services** (`http.ts`):
+`request` is `curl` through `run` on a machine and `fetch` where
+`setSend(fetched)` says so. An app that keeps to its windows, the disk and
+`request` runs wherever a session does; one that runs programs or works on the
+person's files says `machine: true`, and a store with `machine: false` refuses
+it and shows the agent no working directory. Core's own `node:` imports stay,
+because workerd offers them; what no longer holds is any assumption that a
+path is a file.
 
 ## What happens while the agent is not looking
 
@@ -168,16 +189,19 @@ agent looks and never what it sees is in [`design.md`](design.md#an-event-change
 
 ## What a host is
 
-A host is three things: a loop that takes a step through core's
-`beginStep` and `finishStep` with a model call in between, a `Store`, and
-whatever it shows a person. bottega has all three of its own, and is what a
-person installs. The pi extension borrows pi's loop and pi's terminal and
-adds a store: the same world for someone who lives in pi. What every host does
-around the step — sizing the screen, stamping a recording, sorting the model's
-answer, naming how a run ended — is core's as well. So any host that steps
-through core leaves the same record — frames, journal, trace — and a bench
-reads it without knowing which host wrote it. What a bench sets and what it
-reads is the host contract in [`bench/README.md`](../bench/README.md).
+A host is three things: a loop that takes a step through core's `beginStep`
+and `finishStep` with a model call in between, a `Store`, and whatever it
+shows a person. bottega has all three of its own, and is what a person
+installs. The pi extension borrows pi's loop and pi's terminal and adds a
+store: the same world for someone who lives in pi. The Workers host steps
+through bottega's loop, `framework/loop`, with a driver of its own, and its
+store is a Durable Object's: its SQLite, and no machine. What it shows a
+person is the Worker's to draw. What every host does around the step — sizing
+the screen, stamping a recording, sorting the model's answer, naming how a run
+ended — is core's as well. So any host that steps through core leaves the same
+record — frames, journal, trace — and a bench reads it without knowing which
+host wrote it. What a bench sets and what it reads is the host contract in
+[`bench/README.md`](../bench/README.md).
 
 ## Two recordings, on purpose
 
@@ -242,11 +266,11 @@ list quietly falling back looks exactly like a list that is right.
 
 OpenRouter spreads an open model over many providers, and left to itself it
 sent 24% of qwen3.8-27b's calls and 52% of deepseek-v4.1-flash's to 4-bit
-endpoints, in a mix that followed the hour. So every request bottega sends
-there asks for `quantizations: [fp8, fp16, bf16, fp32]` and leaves OpenRouter
-free to fall back among the providers that match. Against OpenRouter's own
-routing over an IM Monday, three runs a model, it kept every task, rule and
-answer, and billed 0.91× for qwen and 0.97× for DeepSeek.
+endpoints, in a mix that followed the hour. So every request bottega and the
+Workers host send there asks for `quantizations: [fp8, fp16, bf16, fp32]` and
+leaves OpenRouter free to fall back among the providers that match. Against
+OpenRouter's own routing over an IM Monday, three runs a model, it kept every
+task, rule and answer, and billed 0.91× for qwen and 0.97× for DeepSeek.
 
 The floor is a **preference**, not a gate. A closed model names no precision,
 so OpenRouter refuses it with a 404 rather than route past the filter; the step

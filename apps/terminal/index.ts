@@ -355,6 +355,7 @@ export const terminal: AppDef<State> = {
 	name: "terminal",
 	label: "Terminal",
 	about: "The commands the agent runs, one window each.",
+	machine: true,
 	summary: "command output; `sh` runs here and each command gets a window of its own",
 	guidance: `\`sh\` is for *running* things — builds, tests, servers, git. **Every command
 starts in the working directory**, in a shell of its own: nothing carries from

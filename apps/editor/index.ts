@@ -475,6 +475,7 @@ export const editor: AppDef<State> = {
 	name: "editor",
 	label: "Editor",
 	about: "The files the agent reads and changes, one window each.",
+	machine: true,
 	summary: "one window per file you have read or changed; the OS opens them, you never do",
 	guidance: `\`read\` puts a file, or a region of it, in an editor window and keeps it
 there: reading a second region keeps the first, so both stay on screen and

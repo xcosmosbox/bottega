@@ -12,6 +12,7 @@
 import { type Action, ctxOf, getApp } from "./app.ts";
 import type { ContextMode } from "./context.ts";
 import { composited, estimateTokens, paintOrder, renderBlock } from "./render.ts";
+import { hasMachine } from "./store.ts";
 import type { Workspace } from "./workspace.ts";
 
 export interface FrameWindow {
@@ -182,7 +183,7 @@ export function captureFrame(
 		step,
 		at: Date.now(),
 		viewport: { ...ws.data.viewport },
-		workdir: ws.data.config.workdir,
+		...(hasMachine(ws.store) ? { workdir: ws.data.config.workdir } : {}),
 		apps: [...ws.data.config.apps],
 		windows: describeWindows(ws),
 		promptTokens: 0,

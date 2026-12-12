@@ -19,10 +19,10 @@ import { installStandardApps } from "@bottega/apps/index.ts";
 import { bootstrapWorkspace } from "@bottega/core/actions.ts";
 import { Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
+import type { Runtime } from "@bottega/loop/runtime.ts";
 import { CHATGPT_MODEL, CHATGPT_PROVIDER, chatgptLogin, codexAuthFile, hasChatGPTLogin } from "./chatgpt.ts";
 import { step } from "./loop.ts";
 import { allModels } from "./models.ts";
-import type { Runtime } from "./runtime.ts";
 
 installStandardApps();
 

@@ -20,6 +20,9 @@ import {
 	type WorkspaceConfig,
 } from "@bottega/core/workspace.ts";
 import { tokenPrior } from "@bottega/host/tokens.ts";
+import { outputCap } from "@bottega/loop/loop.ts";
+import { withPrecisionFloor } from "@bottega/loop/routing.ts";
+import { runtimeOf } from "@bottega/loop/runtime.ts";
 import {
 	type Api,
 	type FauxContentBlock,
@@ -39,7 +42,9 @@ import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { withLiveCatalogs } from "./catalog.ts";
 import { chatgptCredentials, nameChatGPT } from "./chatgpt.ts";
 import { registerCustom } from "./providers.ts";
-import { runtimeOf } from "./runtime.ts";
+
+export { MAX_OUTPUT_TOKENS, outputCap } from "@bottega/loop/loop.ts";
+export { withoutPrecisionFloor } from "@bottega/loop/routing.ts";
 
 /** Offline provider id: responses come from the workspace's script queue. */
 export const FAUX_PROVIDER = "faux";
@@ -178,14 +183,6 @@ function screenRun(config: WorkspaceConfig, tokens?: TokenScale | null): ScreenR
 	};
 }
 
-/** The most a turn may write, reasoning included: room for a long file, not for a runaway. */
-export const MAX_OUTPUT_TOKENS = 32_000;
-
-/** What one request lets the model write: its own allowance, up to `MAX_OUTPUT_TOKENS`. */
-export function outputCap(maxTokens: number): number {
-	return Math.min(maxTokens, MAX_OUTPUT_TOKENS);
-}
-
 export function resolveTarget(config: WorkspaceConfig, script = "", next?: () => string | undefined): Target {
 	if (config.provider === FAUX_PROVIDER) return fauxTarget(script, next);
 
@@ -206,57 +203,9 @@ export function resolveTarget(config: WorkspaceConfig, script = "", next?: () =>
 		);
 	}
 	const { baseUrl } = runtimeOf(config);
-	const routed = openRouterRouting(config.provider, found);
+	const routed = withPrecisionFloor(config.provider, found);
 	const model = baseUrl ? { ...routed, baseUrl } : routed;
 	return { models, model };
-}
-
-/**
- * What every OpenRouter request asks for unless told otherwise: a provider
- * serving the model at fp8 or finer, with OpenRouter free to move between
- * those. Left to itself, OpenRouter sent 24% of qwen3.8-27b's calls and 52% of
- * deepseek-v4.1-flash's to 4-bit endpoints (2026-10-26, 3,600 calls), and
- * which precision a call got followed the hour. A model no provider serves at
- * a precision it names — every closed model reports none — is answered with a
- * 404, and `withoutPrecisionFloor` takes the floor off for it.
- */
-const PRECISION_FLOOR = { quantizations: ["fp8", "fp16", "bf16", "fp32"] };
-
-/** Models OpenRouter said it serves at no precision on the floor, this process. */
-const unfloored = new Set<string>();
-
-/**
- * OpenRouter's provider preferences (`provider` on the request: order, only,
- * quantizations, allow_fallbacks…): the precision floor, or what
- * `BOTTEGA_OPENROUTER_ROUTING` says as JSON, or with `default` none, leaving
- * OpenRouter to route. The variable is a bench's switch, not a setting:
- * OpenRouter spreads an open model over providers whose prices for the same
- * tokens differ up to 3×, so a measurement pins one
- * (`bench/terminal_bench/providers.toml`). pi-ai sends it on the
- * OpenAI-compatible API only, not on Anthropic's.
- */
-function openRouterRouting(provider: string, model: Model<Api>): Model<Api> {
-	if (provider !== "openrouter") return model;
-	const raw = process.env.BOTTEGA_OPENROUTER_ROUTING;
-	if (raw === "default" || (!raw && unfloored.has(model.id))) return model;
-	const compat = (model as { compat?: Record<string, unknown> }).compat ?? {};
-	return { ...model, compat: { ...compat, openRouterRouting: raw ? JSON.parse(raw) : PRECISION_FLOOR } } as Model<Api>;
-}
-
-/**
- * The model to ask again when OpenRouter refused a request for having no
- * endpoint on the precision floor, or null for any other failure. The floor is
- * a preference: past the refusal the model is OpenRouter's to route, for the
- * rest of the process. A pin a bench asked for is not, and fails as it should.
- */
-export function withoutPrecisionFloor(model: Model<Api>, error: string | undefined): Model<Api> | null {
-	const compat = (model as { compat?: Record<string, unknown> }).compat;
-	if (compat?.openRouterRouting !== PRECISION_FLOOR || !/no endpoints found.*quantization/i.test(error ?? "")) {
-		return null;
-	}
-	unfloored.add(model.id);
-	const { openRouterRouting: _, ...rest } = compat;
-	return { ...model, compat: rest } as Model<Api>;
 }
 
 // -- faux provider ------------------------------------------------------------

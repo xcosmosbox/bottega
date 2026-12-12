@@ -1,0 +1,31 @@
+{
+	"name": "@bottega/loop",
+	"version": "0.3.11",
+	"private": true,
+	"description": "A library: the step a host takes through core — one model call, asked again when a provider fails it — for any host that runs its own loop",
+	"license": "Apache-2.0",
+	"author": "Richard Chien <stdrc@outlook.com>",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/botiverse/bottega.git",
+		"directory": "framework/loop"
+	},
+	"type": "module",
+	"exports": {
+		"./*": "./*"
+	},
+	"engines": {
+		"node": ">=24"
+	},
+	"scripts": {
+		"check": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@bottega/core": "workspace:*",
+		"@earendil-works/pi-ai": "^1.7.0"
+	},
+	"devDependencies": {
+		"@types/node": "^26.6.5",
+		"typescript": "^7.0.2"
+	}
+}

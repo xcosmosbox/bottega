@@ -28,13 +28,13 @@ interface Note {
 }
 
 /** The list, kept with the project: every session here reads and writes the same one. */
-const notes = (ctx: Pick<Ctx, "dataDir">) =>
-	shared(join(ctx.dataDir("project"), "handoff.json"), () => ({ next: 1, notes: [] as Note[] }));
+const notes = (ctx: Pick<Ctx, "dataDir" | "disk">) =>
+	shared(join(ctx.dataDir("project"), "handoff.json"), () => ({ next: 1, notes: [] as Note[] }), ctx.disk);
 
 /** The one acting, as the others will read it: the person, or the agent of this session. */
 const who = (ctx: Ctx) => (ctx.actor === "user" ? "the person" : `agent@${ctx.ws.name}`);
 
-function draw(win: WindowState, ctx: Pick<Ctx, "dataDir">): void {
+function draw(win: WindowState, ctx: Pick<Ctx, "dataDir" | "disk">): void {
 	const waiting = notes(ctx)
 		.read()
 		.notes.filter((note) => !note.takenBy);

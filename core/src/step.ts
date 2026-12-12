@@ -169,6 +169,16 @@ export function beginStep(ws: Workspace): BegunStep {
 export interface StepOutcome {
 	message: AssistantMessage;
 	actions: Action[];
+	/**
+	 * What the step cost over every request it made, where it made more than
+	 * one: answers the output limit cut or that said nothing, and the one that
+	 * stood. Left out, the message's own usage. The message keeps its own,
+	 * because it is kept for the next request, and pi-ai reads the last answer's
+	 * usage as the size of the prompt so far when it fits the output limit to
+	 * the window: an answer carrying two 550k-token requests let every request
+	 * after it write one token, against a 1M window (2026-11-30).
+	 */
+	spent?: Usage;
 }
 
 /**
@@ -180,7 +190,7 @@ export async function finishStep(ws: Workspace, begun: BegunStep, outcome: StepO
 	const { step: stepNumber, sent: prompt, frame, damaged } = begun;
 	const { message, actions } = outcome;
 	const { text, thinking, calls } = splitAssistant(message.content);
-	const usage = message.usage;
+	const usage = outcome.spent ?? message.usage;
 
 	await recordStep(ws, stepNumber, text, actions, thinking);
 	// A rejected call spoke to nobody: the note is `applyCall`'s own, below.
@@ -209,15 +219,17 @@ export async function finishStep(ws: Workspace, begun: BegunStep, outcome: StepO
 	contextOf(ws).finish(ws, begun, outcome);
 	seen(ws, begun.inbox);
 	ws.data.step = stepNumber;
-	// What the provider counted for what was estimated, while both are at hand.
-	// A picture is counted by the provider and not by the estimate, so a step
-	// that carried one says nothing about how text is counted.
-	if (usage && ws.data.tokens && !begun.messages.some(carriesImage)) {
+	// What the provider counted for what was estimated, while both are at hand:
+	// one request's count, however many the step made. A picture is counted by
+	// the provider and not by the estimate, so a step that carried one says
+	// nothing about how text is counted.
+	const one = message.usage;
+	if (one && ws.data.tokens && !begun.messages.some(carriesImage)) {
 		const { apps, instructions, features } = ws.data.config;
 		ws.data.tokens = observe(ws.data.tokens, {
 			overhead: overheadTokens(apps, instructions, features),
 			screen: begun.total,
-			counted: usage.input + usage.cacheRead + usage.cacheWrite,
+			counted: one.input + one.cacheRead + one.cacheWrite,
 		});
 	}
 	// What of a screen sent whole no window was budgeted for: the next screen is

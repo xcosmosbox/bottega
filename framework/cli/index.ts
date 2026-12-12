@@ -342,6 +342,8 @@ export function cliApp(spec: CliSpec): AppDef<State> {
 		name,
 		label: spec.label,
 		about: spec.about,
+		// Every verb runs the program the manifest names, on this machine.
+		machine: true,
 		summary: spec.summary,
 		...(spec.guidance ? { guidance: spec.guidance } : {}),
 		...(spec.standard ? {} : { installable: true }),
