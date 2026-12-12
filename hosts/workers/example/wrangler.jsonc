@@ -1,0 +1,14 @@
+// The example's Worker: one Durable Object a person, each holding one session.
+{
+	"name": "bottega-example",
+	"main": "worker.ts",
+	"compatibility_date": "2026-12-01",
+	// Core and pi-ai are written for Node, and import what workerd offers of it.
+	"compatibility_flags": ["nodejs_compat"],
+	"durable_objects": { "bindings": [{ "name": "AGENT", "class_name": "Agent" }] },
+	// SQLite-backed, which is where the session is kept.
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Agent"] }],
+	// `faux` answers without a key; set an OpenRouter model, and the key with
+	// `wrangler secret put OPENROUTER_API_KEY`, to talk to one.
+	"vars": { "PROVIDER": "faux", "MODEL": "faux" }
+}

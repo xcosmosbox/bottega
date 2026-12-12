@@ -16,7 +16,7 @@ divided so that it stays that. Why it is designed this way is
 | `examples/*` | An app somebody else might have written, outside the workspace on purpose: `handoff`. The installer's tests fetch it into a directory elsewhere and run it. |
 | `bottega/` | The product, and a host with a loop of its own, `framework/loop` driven by bottega's model wiring and its keys and its screen sizing; the desktop that draws two screens, and the command line — what a person runs, and what a bench drives. |
 | `headless/` | `@botiverse/bottega` on npm: the command line and `bottega serve`, bundled to JavaScript from `bottega/` and what it imports, with no desktop and no React, for a program that runs agents. Its build fails if the bundle imports a package it does not depend on, or if its declarations name the source tree. |
-| `hosts/*` | A host that borrows another program's loop. `pi`: the same world inside pi's loop and terminal, as an extension, with the machine's apps and their settings and its sessions under pi's own directory. It is the check that the contract holds for a loop that is not bottega's, and the second host a bench measures. |
+| `hosts/*` | A host other than bottega. `pi` borrows another program's loop: the same world inside pi's loop and terminal, as an extension, with the machine's apps and their settings and its sessions under pi's own directory. It is the check that the contract holds for a loop that is not bottega's, and the second host a bench measures. `workers` has no machine: a session in a Cloudflare Durable Object, stepped by `framework/loop`, written on the object's SQLite, with the apps the embedding Worker registers. |
 | `bench/` | How hosts are measured: Terminal-Bench through Harbor, an earlier in-process A/B, and hand-written tasks with machine checks. |
 
 ## Dependencies run one way
@@ -26,14 +26,17 @@ bench → bottega  ─┐      headless → bottega (bundled)
         hosts/pi ─┴→ framework/host → apps → framework/{install, cli, mcp, channels, tracker} → core
         bottega → framework/loop ─────────────────────────────────────────────────────────────→ core
         bottega, apps/*/view.tsx → ui
+  hosts/workers → framework/loop ─────────────────────────────────────────────────────────────→ core
 ```
 
 A host depends on `framework/host` and not on another host: what pi wants of
 bottega is the machine — where the home is, what the person told each app,
-which apps there are — and none of its loop, its model wiring or its
-desktop. Core is a package of its own because a second host is the proof that
-it knows no model and no host, and a package boundary keeps the proof
-honest.
+which apps there are — and none of its loop, its model wiring or its desktop.
+A host with no machine depends on core and the loop alone: a Durable Object
+has no home, no key file and no installed apps, so `hosts/workers` is handed
+its secrets and its apps by the Worker it runs in. Core is a package of its
+own because a second host is the proof that it knows no model and no host, and
+a package boundary keeps the proof honest.
 
 Nothing points back. Core does not know which apps exist, which host is
 running it, or how a model is reached; a change that would teach it any of
@@ -186,16 +189,19 @@ agent looks and never what it sees is in [`design.md`](design.md#an-event-change
 
 ## What a host is
 
-A host is three things: a loop that takes a step through core's
-`beginStep` and `finishStep` with a model call in between, a `Store`, and
-whatever it shows a person. bottega has all three of its own, and is what a
-person installs. The pi extension borrows pi's loop and pi's terminal and
-adds a store: the same world for someone who lives in pi. What every host does
-around the step — sizing the screen, stamping a recording, sorting the model's
-answer, naming how a run ended — is core's as well. So any host that steps
-through core leaves the same record — frames, journal, trace — and a bench
-reads it without knowing which host wrote it. What a bench sets and what it
-reads is the host contract in [`bench/README.md`](../bench/README.md).
+A host is three things: a loop that takes a step through core's `beginStep`
+and `finishStep` with a model call in between, a `Store`, and whatever it
+shows a person. bottega has all three of its own, and is what a person
+installs. The pi extension borrows pi's loop and pi's terminal and adds a
+store: the same world for someone who lives in pi. The Workers host steps
+through bottega's loop, `framework/loop`, with a driver of its own, and its
+store is a Durable Object's: its SQLite, and no machine. What it shows a
+person is the Worker's to draw. What every host does around the step — sizing
+the screen, stamping a recording, sorting the model's answer, naming how a run
+ended — is core's as well. So any host that steps through core leaves the same
+record — frames, journal, trace — and a bench reads it without knowing which
+host wrote it. What a bench sets and what it reads is the host contract in
+[`bench/README.md`](../bench/README.md).
 
 ## Two recordings, on purpose
 
@@ -260,11 +266,11 @@ list quietly falling back looks exactly like a list that is right.
 
 OpenRouter spreads an open model over many providers, and left to itself it
 sent 24% of qwen3.8-27b's calls and 52% of deepseek-v4.1-flash's to 4-bit
-endpoints, in a mix that followed the hour. So every request bottega sends
-there asks for `quantizations: [fp8, fp16, bf16, fp32]` and leaves OpenRouter
-free to fall back among the providers that match. Against OpenRouter's own
-routing over an IM Monday, three runs a model, it kept every task, rule and
-answer, and billed 0.91× for qwen and 0.97× for DeepSeek.
+endpoints, in a mix that followed the hour. So every request bottega and the
+Workers host send there asks for `quantizations: [fp8, fp16, bf16, fp32]` and
+leaves OpenRouter free to fall back among the providers that match. Against
+OpenRouter's own routing over an IM Monday, three runs a model, it kept every
+task, rule and answer, and billed 0.91× for qwen and 0.97× for DeepSeek.
 
 The floor is a **preference**, not a gate. A closed model names no precision,
 so OpenRouter refuses it with a 404 rather than route past the filter; the step

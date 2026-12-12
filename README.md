@@ -106,7 +106,9 @@ defaults for a new chat, and each app's settings and sign-in.
 `bottega serve` runs one session that a program drives over stdin and
 stdout; [`headless/`](headless/) has the protocol. The same apps also run
 inside [pi](https://github.com/earendil-works/pi-mono)'s loop and terminal:
-`pi -e hosts/pi/bottega.ts`.
+`pi -e hosts/pi/bottega.ts`. A Cloudflare Worker holds a session in a
+Durable Object through [`hosts/workers/`](hosts/workers/), with the apps that
+need no machine.
 
 ## How it works
 
@@ -182,7 +184,7 @@ run.
 | [`apps/`](apps/) | The apps that ship. |
 | [`ui/`](ui/) | The components a window is drawn with for a person. |
 | [`headless/`](headless/) | The command line and `bottega serve` as one npm package, `@botiverse/bottega`. |
-| [`hosts/`](hosts/) | The same world under somebody else's loop: [`pi`](hosts/pi/), as an extension. |
+| [`hosts/`](hosts/) | The same world somewhere else: under [`pi`](hosts/pi/)'s loop, as an extension, and in a Cloudflare Durable Object, [`workers`](hosts/workers/). |
 | [`examples/`](examples/) | An app somebody else might have written: [`handoff`](examples/handoff). |
 | [`spec/`](spec/) | The [Agent App specification](spec/agent-app.md): what a package is, what `agent-app.json` holds, how one is published and installed — and [why](spec/rationale.md). |
 | [`bench/`](bench/) | The benchmarks above, and the smaller ones the design was tuned on. |

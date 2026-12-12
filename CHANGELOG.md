@@ -23,6 +23,10 @@ using bottega; the commit log says why.
   request after was let write one token, and the session ended as cut at the
   output limit. The answer now keeps its own usage; the run's bill still
   counts every request.
+- **bottega in a Cloudflare Durable Object.** `hosts/workers` holds one
+  session for each object, written on the object's SQLite and stepped by
+  bottega's own loop, so a session outlives an eviction or a deploy.
+  `hosts/workers/example` is a whole Worker that runs without a key.
 
 ## 0.3.11 — 2026-12-01
 
