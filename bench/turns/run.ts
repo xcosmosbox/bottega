@@ -42,12 +42,12 @@ import { personSays, transcript } from "@bottega/core/roles.ts";
 import { envStore } from "@bottega/core/store.ts";
 import type { Workspace, WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { loadKeys } from "@bottega/host/store.ts";
+import type { Runtime } from "@bottega/loop/runtime.ts";
 import type { Context } from "@earendil-works/pi-ai";
 import { screenFor, sizeRoom } from "bottega/config.ts";
 import { step } from "bottega/loop.ts";
 import { allModels } from "bottega/models.ts";
 import { routeThroughEnvProxy } from "bottega/proxy.ts";
-import type { Runtime } from "bottega/runtime.ts";
 import { type Call, SCENARIOS, type Scenario, type World } from "./scenarios.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

@@ -33,8 +33,8 @@ import {
 } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
 import { rememberTokens, tokenPrior } from "@bottega/host/tokens.ts";
+import type { Runtime, Thinking } from "@bottega/loop/runtime.ts";
 import { FAUX_PROVIDER, knownModel, modelBound, screenBudget, tokenModel } from "./models.ts";
-import type { Runtime, Thinking } from "./runtime.ts";
 import { type Settings, settingsFile } from "./settings.ts";
 
 export class ConfigError extends Error {}

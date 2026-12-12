@@ -9,8 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, test } from "node:test";
 import type { WorkspaceConfig } from "@bottega/core/workspace.ts";
+import { THINKING_LEVELS, type Thinking } from "@bottega/loop/runtime.ts";
 import { allModels, listAvailable, resolveTarget, withoutPrecisionFloor } from "./models.ts";
-import { THINKING_LEVELS, type Thinking } from "./runtime.ts";
 
 process.env.BOTTEGA_HOME = mkdtempSync(join(tmpdir(), "bottega-models-"));
 process.env.OPENROUTER_API_KEY = "sk-or-test";

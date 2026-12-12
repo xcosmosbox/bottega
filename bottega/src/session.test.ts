@@ -20,8 +20,8 @@ import { transcript } from "@bottega/core/roles.ts";
 import type { Frame } from "@bottega/core/trajectory.ts";
 import { Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
+import type { Runtime } from "@bottega/loop/runtime.ts";
 import { setRetryDelays, step } from "./loop.ts";
-import type { Runtime } from "./runtime.ts";
 import { COMMANDS, type Doc, type Doing, type Entry, type Presenter, Session } from "./session.ts";
 
 installStandardApps();

@@ -47,6 +47,7 @@ import {
 	stage,
 	update,
 } from "@bottega/install/index.ts";
+import { THINKING_LEVELS } from "@bottega/loop/runtime.ts";
 import { refreshCatalog } from "./catalog.ts";
 import { ConfigError, createWorkspace, fitScreen, newWorkspaceConfig } from "./config.ts";
 import { doorbell } from "./doorbell.ts";
@@ -54,7 +55,6 @@ import { runSession } from "./loop.ts";
 import { allModels, FAUX_PROVIDER, listAvailable, ModelError } from "./models.ts";
 import { routeThroughEnvProxy } from "./proxy.ts";
 import { replayTrace } from "./replay.ts";
-import { THINKING_LEVELS } from "./runtime.ts";
 import { bottegaVersion, serve } from "./serve.ts";
 import { readSettings } from "./settings.ts";
 import { renderTraceHtml } from "./trace.ts";

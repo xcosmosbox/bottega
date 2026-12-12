@@ -22,10 +22,10 @@ import { personSays } from "@bottega/core/roles.ts";
 import { envStore } from "@bottega/core/store.ts";
 import type { Workspace, WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { loadKeys } from "@bottega/host/store.ts";
+import type { Runtime } from "@bottega/loop/runtime.ts";
 import type { Message } from "@earendil-works/pi-ai";
 import { step } from "bottega/loop.ts";
 import { allModels } from "bottega/models.ts";
-import type { Runtime } from "bottega/runtime.ts";
 import { runBaseline, runTests, type Usage } from "./baseline.ts";
 
 installStandardApps();

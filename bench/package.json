@@ -31,6 +31,7 @@
 		"@bottega/channels": "workspace:*",
 		"@bottega/core": "workspace:*",
 		"@bottega/host": "workspace:*",
+		"@bottega/loop": "workspace:*",
 		"@earendil-works/pi-ai": "^1.7.0",
 		"bottega": "workspace:*"
 	},

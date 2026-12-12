@@ -1,10 +1,11 @@
-/** bottega's own knobs on a workspace: where the call goes, how hard the model thinks, how often to retry.
+/** The loop's knobs on a workspace: where the call goes, how hard the model thinks, how often to retry.
  *
  * Core carries a workspace's `runtime` and never reads inside it, because what
  * a runtime needs to know about a model call is the runtime's business: pi
  * keeps its own retries and its own reasoning setting, and a field core spelled
  * out for bottega was a field pi had to fill in with a value nothing read. This
- * is bottega's reading of that object, with a default for whatever is absent.
+ * is the reading of that object by the loop bottega steps through (`loop.ts`),
+ * with a default for whatever is absent.
  */
 
 import type { WorkspaceConfig } from "@bottega/core/workspace.ts";
@@ -24,7 +25,7 @@ export type Runtime = {
 	retries: number;
 };
 
-/** A workspace's runtime knobs as bottega reads them; absent ones are bottega's defaults. */
+/** A workspace's runtime knobs as the loop reads them; absent ones are its defaults. */
 export function runtimeOf(config: WorkspaceConfig): Runtime {
 	const given = (config.runtime ?? {}) as Partial<Runtime>;
 	return {

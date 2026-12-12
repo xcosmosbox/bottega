@@ -3,7 +3,8 @@
 What turns a declaration into an app, and a package into an installed one.
 An app uses `cli`, `mcp`, `channels` or `tracker` instead of writing windows
 by hand; a host uses `install` and `host` instead of deciding for itself
-which apps exist. These packages depend on core and nothing above them:
+which apps exist, and `loop` instead of meeting every way a provider fails
+again. These packages depend on core and nothing above them:
 [`docs/architecture.md`](../docs/architecture.md) has the rule.
 
 Each is imported by name, `@bottega/<package>/index.ts`, and runs unbuilt.
@@ -97,10 +98,31 @@ const store = bottegaStore();
 one that would take a shipped app's name; `authApp` and `signOutApp` sign a
 person in to and out of an app over a remote MCP server by name.
 
+## loop
+
+The step a host with a loop of its own takes through core: draw the screen,
+ask the model once, apply the calls. A provider that fails a step is asked
+again after a wait; an answer cut at the output limit, or one that says
+nothing, is asked again; a stream that goes quiet is ended by a watchdog; and
+OpenRouter is asked for fp8 or finer (`routing.ts`). What is the host's own is
+a `Driver`: the model a step asks and its key, and how the screen is sized
+for it. `runtime.ts` reads the loop's knobs on a workspace — thinking,
+retries, an endpoint.
+
+```ts
+import { runSession } from "@bottega/loop/loop.ts";
+
+const { outcome } = await runSession(ws, driver, { limit: 20 });
+```
+
+bottega drives it with its machine's keys and what earlier sessions taught it
+about a model (`bottega/src/loop.ts`).
+
 ## Tests
 
 ```sh
 pnpm test        # in cli/, mcp/, install/ or host/; `pnpm -r test` for all
 ```
 
-`channels` and `tracker` have no suite of their own: the apps over them do.
+`channels` and `tracker` have no suite of their own: the apps over them do,
+and `loop` has bottega's (`bottega/src/loop.test.ts`).
