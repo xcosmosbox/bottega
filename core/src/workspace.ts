@@ -15,23 +15,14 @@
  */
 
 import { randomBytes } from "node:crypto";
-import {
-	appendFileSync,
-	existsSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	statSync,
-	writeFileSync,
-} from "node:fs";
 import { join, resolve } from "node:path";
 import type { Usage } from "@earendil-works/pi-ai";
 import type { SnapshotRecord } from "./context.ts";
+import type { Disk } from "./disk.ts";
 import type { Feature } from "./features.ts";
 import type { InboxState } from "./inbox.ts";
 import { allocateBudgets } from "./layout.ts";
-import type { Store } from "./store.ts";
+import { diskOf, type Store } from "./store.ts";
 import { ESTIMATED, type TokenCount, type TokenRatios, type TokenScale } from "./tokens.ts";
 
 /**
@@ -454,6 +445,8 @@ export class Workspace {
 	readonly root: string;
 	/** The runtime's store this session lives in. Not saved: it is where the file is, not what is in it. */
 	readonly store: Store;
+	/** What the session is written on: the store's. */
+	readonly disk: Disk;
 	readonly name: string;
 	readonly dataPath: string;
 	readonly usagePath: string;
@@ -470,6 +463,7 @@ export class Workspace {
 
 	private constructor(root: string, data: WorkspaceData, store: Store) {
 		this.store = store;
+		this.disk = diskOf(store);
 		this.root = root;
 		this.name = root.split("/").filter(Boolean).at(-1) ?? root;
 		this.dataPath = join(root, "workspace.json");
@@ -513,10 +507,13 @@ export class Workspace {
 	 */
 	static sessions(store: Store, cwd?: string): { id: string; root: string; at: number }[] {
 		const dir = Workspace.projectDir(store, cwd);
-		if (!existsSync(dir)) return [];
-		return readdirSync(dir)
-			.filter((id) => existsSync(join(dir, id, "workspace.json")))
-			.map((id) => ({ id, root: join(dir, id), at: statSync(join(dir, id, "workspace.json")).mtimeMs }))
+		const disk = diskOf(store);
+		return disk
+			.list(dir)
+			.flatMap((id) => {
+				const saved = disk.stat(join(dir, id, "workspace.json"));
+				return saved ? [{ id, root: join(dir, id), at: saved.modified }] : [];
+			})
 			.sort((a, b) => b.at - a.at);
 	}
 
@@ -530,11 +527,11 @@ export class Workspace {
 	 */
 	static projectRoots(store: Store): string[] {
 		const base = join(store.root, "projects");
-		if (!existsSync(base)) return [];
+		const disk = diskOf(store);
 		const roots: string[] = [];
-		for (const slug of readdirSync(base)) {
-			const marker = join(base, slug, "project.txt");
-			if (existsSync(marker)) roots.push(readFileSync(marker, "utf8").trim());
+		for (const slug of disk.list(base)) {
+			const marker = disk.read(join(base, slug, "project.txt"));
+			if (marker !== undefined) roots.push(marker.trim());
 		}
 		return roots.sort();
 	}
@@ -543,12 +540,13 @@ export class Workspace {
 	static remove(store: Store, id: string, cwd?: string): boolean {
 		const project = Workspace.projectDir(store, cwd);
 		const root = join(project, id);
-		if (!existsSync(join(root, "workspace.json"))) return false;
-		rmSync(root, { recursive: true, force: true });
+		const disk = diskOf(store);
+		if (!disk.stat(join(root, "workspace.json"))) return false;
+		disk.remove(root);
 		// The last session out takes the project with it. A directory holding
 		// nothing but the note of which path it stood for is litter, and it is
 		// litter in the one place a person is shown a list of their projects.
-		if (!Workspace.sessions(store, cwd).length) rmSync(project, { recursive: true, force: true });
+		if (!Workspace.sessions(store, cwd).length) disk.remove(project);
 		return true;
 	}
 
@@ -567,14 +565,15 @@ export class Workspace {
 
 	static create(store: Store, name: string, config: WorkspaceConfig, cwd?: string): Workspace {
 		const project = Workspace.projectDir(store, cwd);
-		mkdirSync(project, { recursive: true });
+		const disk = diskOf(store);
 		// What the slug stands for, since the slug itself cannot be decoded back
 		// into a path. Written once per project rather than per session.
 		const marker = join(project, "project.txt");
-		if (!existsSync(marker)) writeFileSync(marker, `${resolve(cwd ?? process.cwd())}\n`);
+		if (!disk.stat(marker)) disk.write(marker, `${resolve(cwd ?? process.cwd())}\n`);
 		const root = join(project, name);
-		if (existsSync(root)) throw new WorkspaceError(`workspace '${name}' already exists at ${root}`);
-		mkdirSync(root, { recursive: true });
+		if (disk.stat(root) || disk.list(root).length) {
+			throw new WorkspaceError(`workspace '${name}' already exists at ${root}`);
+		}
 		const ws = new Workspace(
 			root,
 			{
@@ -596,13 +595,13 @@ export class Workspace {
 
 	static open(store: Store, name: string, cwd?: string): Workspace {
 		const root = join(Workspace.projectDir(store, cwd), name);
-		const path = join(root, "workspace.json");
-		if (!existsSync(path)) {
+		const saved = diskOf(store).read(join(root, "workspace.json"));
+		if (saved === undefined) {
 			throw new WorkspaceError(
 				`no session '${name}' for ${resolve(cwd ?? process.cwd())} in ${Workspace.projectDir(store, cwd)}`,
 			);
 		}
-		const data = JSON.parse(readFileSync(path, "utf8")) as WorkspaceData;
+		const data = JSON.parse(saved) as WorkspaceData;
 		// Fields added after a workspace was created: fill them in rather than
 		// letting `undefined` leak into geometry or sort keys.
 		data.config.order ??= "stable";
@@ -628,7 +627,7 @@ export class Workspace {
 	}
 
 	save(): void {
-		writeFileSync(this.dataPath, `${JSON.stringify(this.data, null, 2)}\n`);
+		this.disk.write(this.dataPath, `${JSON.stringify(this.data, null, 2)}\n`);
 	}
 
 	// -- windows -------------------------------------------------------------
@@ -742,12 +741,11 @@ export class Workspace {
 	// -- usage ---------------------------------------------------------------
 
 	recordUsage(usage: Usage): void {
-		appendFileSync(this.usagePath, `${JSON.stringify({ step: this.data.step, ...usage })}\n`);
+		this.disk.append(this.usagePath, `${JSON.stringify({ step: this.data.step, ...usage })}\n`);
 	}
 
 	totalUsage(): Usage | undefined {
-		if (!existsSync(this.usagePath)) return undefined;
-		const rows = readFileSync(this.usagePath, "utf8")
+		const rows = (this.disk.read(this.usagePath) ?? "")
 			.split("\n")
 			.filter((line) => line.trim())
 			.map((line) => JSON.parse(line) as Usage);
@@ -771,12 +769,11 @@ export class Workspace {
 	// -- trajectory ----------------------------------------------------------
 
 	appendFrame(frame: unknown): void {
-		appendFileSync(this.framesPath, `${JSON.stringify(frame)}\n`);
+		this.disk.append(this.framesPath, `${JSON.stringify(frame)}\n`);
 	}
 
 	frames<T>(): T[] {
-		if (!existsSync(this.framesPath)) return [];
-		return readFileSync(this.framesPath, "utf8")
+		return (this.disk.read(this.framesPath) ?? "")
 			.split("\n")
 			.filter((line) => line.trim())
 			.map((line) => JSON.parse(line) as T);
@@ -786,18 +783,15 @@ export class Workspace {
 
 	/** Enqueue one scripted turn for the offline `faux` provider. */
 	pushScript(script: string): void {
-		appendFileSync(this.fauxPath, `${JSON.stringify(script)}\n`);
+		this.disk.append(this.fauxPath, `${JSON.stringify(script)}\n`);
 	}
 
 	/** Pop the next scripted turn, if any. */
 	shiftScript(): string | undefined {
-		if (!existsSync(this.fauxPath)) return undefined;
-		const lines = readFileSync(this.fauxPath, "utf8")
-			.split("\n")
-			.filter((line) => line.trim());
+		const lines = (this.disk.read(this.fauxPath) ?? "").split("\n").filter((line) => line.trim());
 		const first = lines.shift();
 		if (first === undefined) return undefined;
-		writeFileSync(this.fauxPath, lines.map((line) => `${line}\n`).join(""));
+		this.disk.write(this.fauxPath, lines.map((line) => `${line}\n`).join(""));
 		return JSON.parse(first) as string;
 	}
 }

@@ -1,6 +1,7 @@
 /** The conversation: what the person and the agent have said to each other.
  *
- * An append-only log beside the session, like `usage.jsonl` and `frames.jsonl`.
+ * An append-only log beside the session, like `usage.jsonl` and `frames.jsonl`,
+ * on whatever the session is written on.
  * A message costs one line appended and nothing else is touched — where a
  * transcript kept in window state cost a rewrite of the whole `workspace.json`
  * per message, which put a ceiling on "keep everything" in write cost rather
@@ -21,7 +22,6 @@
  * appears, and a second writer is what this log exists to allow.
  */
 
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Turn, Workspace } from "@bottega/core/app.ts";
 
@@ -37,10 +37,8 @@ function pathOf(ws: Workspace): string {
  * hundred messages with it.
  */
 export function conversation(ws: Workspace): Turn[] {
-	const path = pathOf(ws);
-	if (!existsSync(path)) return [];
 	const turns: Turn[] = [];
-	for (const line of readFileSync(path, "utf8").split("\n")) {
+	for (const line of (ws.disk.read(pathOf(ws)) ?? "").split("\n")) {
 		if (!line.trim()) continue;
 		try {
 			const turn = JSON.parse(line) as Turn;
@@ -54,9 +52,8 @@ export function conversation(ws: Workspace): Turn[] {
 
 /** Add a message, and answer with it. */
 export function append(ws: Workspace, who: Turn["who"], text: string, step: number): Turn {
-	const path = pathOf(ws);
 	const before = conversation(ws);
 	const turn: Turn = { id: `m${before.length + 1}`, step, who, text, at: Math.floor(Date.now() / 1000) };
-	appendFileSync(path, `${JSON.stringify(turn)}\n`);
+	ws.disk.append(pathOf(ws), `${JSON.stringify(turn)}\n`);
 	return turn;
 }

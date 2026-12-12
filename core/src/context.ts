@@ -42,7 +42,6 @@
  */
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { Message, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
 import { getApp } from "./app.ts";
 import { hasFeature } from "./features.ts";
@@ -175,14 +174,14 @@ export const fresh: ContextStrategy = {
 		// How much of this prompt is byte-identical to the last one is the whole
 		// question the paint order exists to answer, so measure it directly rather
 		// than inferring it from which windows were marked damaged.
-		const previous = existsSync(ws.promptPath) ? readFileSync(ws.promptPath, "utf8") : "";
+		const previous = ws.disk.read(ws.promptPath) ?? "";
 		// Stamped first, so a window that changed since the last prompt paints last
 		// in this one. Stamped after, it moved a step late: still in front, where
 		// its change threw away everything behind it, and then moved — which threw
 		// that away a second time.
 		const damaged = trackDamage(ws, step);
 		const { text: prompt, tail } = renderScreen(ws);
-		writeFileSync(ws.promptPath, prompt);
+		ws.disk.write(ws.promptPath, prompt);
 		const shared = commonPrefix(previous, prompt);
 		const placed = placeMarks(ws.data.cacheEntries ?? [], prompt, shared, tail);
 		ws.data.cacheEntries = placed.entries;
@@ -579,7 +578,7 @@ export const snapshot: ContextStrategy = {
 		// the cut.
 		const sent = user(text);
 		const tail = made(plan.whole ? "screen" : "change", sent);
-		writeFileSync(ws.promptPath, text);
+		ws.disk.write(ws.promptPath, text);
 		const order = [...(plan.cut ? [0] : []), ...kept.map((entry) => entry.id), tail.id];
 		const weight = new Map([
 			[0, estimateTokens(DROPPED)],

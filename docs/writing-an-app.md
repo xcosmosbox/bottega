@@ -140,9 +140,9 @@ For a chat service: `channels`, `history`, `post`, and optionally
 `replies`, `join`, `users`, `pins`. For a tracker: `list`, `add`, `update`,
 `remove`. Each gets the hook's context, with `ctx.config` holding what the
 person set — a token, a team — and reads nothing from the environment
-itself. The transport is the backend's business; the ones that ship spawn
-`curl` through core's `run`, with the token on stdin rather than the
-command line.
+itself. The transport is the backend's business; the ones that ship ask
+through core's `request`, which is `curl` on a machine, with the token on
+stdin rather than the command line, and `fetch` in a host that has none.
 
 Discord is 179 lines including its `config` schema and `verify`, and the
 app is then one line: `channelsApp(discordBackend)`.
@@ -242,9 +242,15 @@ Why each of these is so is in [`spec/rationale.md`](../spec/rationale.md).
   `ctx.config`. An app never reads the environment.
 - **Shared state.** State that lives in a service is seen by everyone on the
   service. State that is local has a scope the app chooses —
-  `ctx.dataDir("session" | "project" | "machine")` — and `shared(path, make)`
-  is a JSON document several sessions write safely and whose `stamp` a
-  window compares in `onStep`: the agent is told nothing, it looks.
+  `ctx.dataDir("session" | "project" | "machine")` — and `shared(path, make,
+  ctx.disk)` is a JSON document several sessions write safely and whose
+  `stamp` a window compares in `onStep`: the agent is told nothing, it looks.
+- **Running where there is no machine.** What an app keeps under `dataDir`
+  it reads and writes through `ctx.disk`, and a service it asks through
+  `request`; an app that does both, and nothing else outside its windows,
+  runs in a Durable Object as it does here. An app that runs programs or
+  works on the person's files says `machine: true`, and a host without one
+  will not enable it.
 - **Saying something changed.** `ctx.emit({ subject, line, urgency,
   refresh })` puts an event in the session's inbox, and may be kept and
   called from outside a step; `redraw(win, events)` draws a window an event
@@ -258,5 +264,5 @@ Why each of these is so is in [`spec/rationale.md`](../spec/rationale.md).
   an event the app emits is then only a doorbell. Answer from what the app
   holds; ask a server when the doorbell rings, not here.
 - **Tests without the world.** `setExec` stands in for every program an
-  app runs, and the assertion is the rendered screen; an MCP app is tested
+  app runs, `curl` included, and the assertion is the rendered screen; an MCP app is tested
   against a small server of its own on stdio.

@@ -1,8 +1,8 @@
 /** Where a runtime keeps sessions, and how it answers for secrets.
  *
  * Core owns no directory and reads no environment. A runtime hands every
- * workspace a `Store`: the root its sessions are written under, and a way to
- * ask for a secret by id. bottega's store is `~/.bottega` with a key file beside the
+ * workspace a `Store`: the root its sessions are written under, what they are
+ * written on, and a way to ask for a secret by id. bottega's store is `~/.bottega` with a key file beside the
  * sessions; a bench container's is a scratch directory with the secrets in
  * its environment; a host harness's is wherever that harness keeps things.
  *
@@ -11,10 +11,22 @@
  * app and any runtime have to agree on for a container to be configured.
  */
 
+import { type Disk, files } from "./disk.ts";
+
 /** A runtime's store, given to every workspace it creates or opens. */
 export interface Store {
 	/** Sessions live under `<root>/projects/<project slug>/<session id>/`. */
 	root: string;
+	/** What the paths under `root` are written on (`disk.ts`). Absent, this machine's files. */
+	disk?: Disk;
+	/**
+	 * Whether there is a machine here for apps to work on: programs to run,
+	 * and a working directory of real files. Absent, there is. `false` is a
+	 * runtime with none, such as a Durable Object: it will not enable an app
+	 * that needs one (`AppDef.machine`), and shows the agent no working
+	 * directory.
+	 */
+	machine?: boolean;
 	/**
 	 * Where what apps keep beyond one session lives, when that is not this
 	 * runtime's alone: two runtimes on one machine that name the same place
@@ -31,6 +43,16 @@ export interface Store {
 	setConfig?(app: string, values: Record<string, unknown>): void;
 	/** Keep a secret under an id, or forget it with `undefined`. Absent on a store that cannot write. */
 	setSecret?(id: string, value: string | undefined): void;
+}
+
+/** Whether a store's runtime has a machine for apps to work on. */
+export function hasMachine(store: Pick<Store, "machine">): boolean {
+	return store.machine !== false;
+}
+
+/** What a store's sessions are written on. */
+export function diskOf(store: Pick<Store, "disk">): Disk {
+	return store.disk ?? files;
 }
 
 /** The environment variable a setting that is not a secret travels in: `slack`/`baseUrl` → `BOTTEGA_SLACK_BASE_URL`. */

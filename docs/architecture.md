@@ -37,10 +37,10 @@ honest.
 Nothing points back. Core does not know which apps exist, which host is
 running it, or how a model is reached; a change that would teach it any of
 those belongs in the package that knows. A host hands every workspace a
-`Store` (where sessions live, how a secret is answered for), so core owns no
-directory. The one thing it reads from the environment is the host
-contract, because that belongs to the world a bench sets up, not to any one
-host.
+`Store` (where sessions live, what they are written on, whether there is a
+machine, how a secret is answered for), so core owns no directory. The one
+thing it reads from the environment is the host contract, because that belongs
+to the world a bench sets up, not to any one host.
 
 ## An app has two sides
 
@@ -131,9 +131,26 @@ Local state has a scope the app chooses: `ctx.dataDir("session" | "project" |
 for the other two, under `store.shared`, which bottega and pi both point at
 `~/.bottega` so that a project's state is one thing whichever host opened
 it. It is never beside the app's code, which an update replaces.
-`shared(path, make)` is a JSON document written under a lock and by rename,
-with a `stamp` a window compares in `onStep`. The scopes and the reasons are
-§9 of the specification and [`spec/rationale.md`](../spec/rationale.md).
+`shared(path, make, ctx.disk)` is a JSON document written under the disk's
+lock and whole, with a `stamp` a window compares in `onStep`. The scopes and
+the reasons are §9 of the specification and
+[`spec/rationale.md`](../spec/rationale.md).
+
+## What runs where there is no machine
+
+Core reaches the world through three seams, and a host says what is behind
+each. **The disk** (`disk.ts`): every path core and an app keep — the
+snapshot, the logs, what an app keeps under `dataDir` — is read and written
+through `store.disk`, which is the machine's files, laid out as they always
+were, unless the host says otherwise. **Programs** (`exec.ts`): `run` spawns
+one, and `setExec` stands in for all of them. **Services** (`http.ts`):
+`request` is `curl` through `run` on a machine and `fetch` where
+`setSend(fetched)` says so. An app that keeps to its windows, the disk and
+`request` runs wherever a session does; one that runs programs or works on the
+person's files says `machine: true`, and a store with `machine: false` refuses
+it and shows the agent no working directory. Core's own `node:` imports stay,
+because workerd offers them; what no longer holds is any assumption that a
+path is a file.
 
 ## What happens while the agent is not looking
 

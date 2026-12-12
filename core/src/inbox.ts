@@ -10,7 +10,7 @@
  *
  * The inbox is a file, `inbox.jsonl` beside the session, appended to by
  * whoever has something to say, in this process or another (`bottega
- * notify`). A record is one short line written in one call, which an append
+ * notify`), on the disk the session is written on (`disk.ts`). A record is one short line written in one call, which an append
  * keeps whole, so writers take no lock. The workspace keeps two offsets into
  * it: how far it has been settled — its windows drawn again — and how far the
  * agent has seen, meaning a step was taken from a screen that showed it. The
@@ -25,9 +25,9 @@
  * writes the list wherever it is shown: the turn window, and a host's wake.
  */
 
-import { appendFileSync, closeSync, existsSync, type FSWatcher, openSync, readSync, statSync, watch } from "node:fs";
 import { join } from "node:path";
 import { type AppEvent, ctxOf, getApp, type InboxItem } from "./app.ts";
+import { type Disk, files } from "./disk.ts";
 import type { Workspace } from "./workspace.ts";
 
 const FILE = "inbox.jsonl";
@@ -60,16 +60,42 @@ const INBOX_ROWS = 5;
 /** A preview's width, as Raft bounds one. */
 const PREVIEW_WIDTH = 120;
 
-/** In-process listeners, by session directory: a notification wakes a session here without waiting on the file system. */
-const listeners = new Map<string, Set<() => void>>();
+/**
+ * In-process listeners, by disk and then by session directory: a notification
+ * wakes a session here without waiting on the disk to say so. By disk first,
+ * because two disks in one process can hold the same path for two sessions —
+ * two Durable Objects in one isolate.
+ */
+const listeners = new WeakMap<Disk, Map<string, Set<() => void>>>();
+
+/**
+ * A session as a place to say something: its directory, and what it is
+ * written on. A path alone is a directory on this machine, which is all a
+ * process that has only a session's name — `bottega notify` — can give.
+ */
+export type Place = string | Pick<Workspace, "root" | "disk">;
+
+function placeOf(where: Place): { root: string; disk: Disk } {
+	return typeof where === "string" ? { root: where, disk: files } : where;
+}
+
+function heardOn(disk: Disk): Map<string, Set<() => void>> {
+	const found = listeners.get(disk);
+	if (found) return found;
+	const made = new Map<string, Set<() => void>>();
+	listeners.set(disk, made);
+	return made;
+}
 
 const cut = (text: string) => text.replace(/\s*\n\s*/g, " ").slice(0, FIELD_LIMIT);
 
 /**
- * Tell a session something happened. `root` is the session's directory, so a
- * process that has only its name can say it, and `app` signs it.
+ * Tell a session something happened. `where` is the session, or its directory
+ * on this machine, so a process that has only its name can say it; `app`
+ * signs it.
  */
-export function notify(root: string, app: string, event: AppEvent): void {
+export function notify(where: Place, app: string, event: AppEvent): void {
+	const { root, disk } = placeOf(where);
 	const record: Arrival = {
 		app: cut(app),
 		at: Date.now(),
@@ -80,8 +106,8 @@ export function notify(root: string, app: string, event: AppEvent): void {
 		...(event.from ? { from: cut(event.from) } : {}),
 		...(event.id ? { id: cut(event.id) } : {}),
 	};
-	appendFileSync(join(root, FILE), `${JSON.stringify(record)}\n`);
-	for (const heard of listeners.get(root) ?? []) heard();
+	disk.append(join(root, FILE), `${JSON.stringify(record)}\n`);
+	for (const heard of listeners.get(disk)?.get(root) ?? []) heard();
 }
 
 /**
@@ -89,62 +115,47 @@ export function notify(root: string, app: string, event: AppEvent): void {
  * another. Returns the way to stop listening. The listener is a doorbell: it
  * says that something came, and the inbox says what.
  */
-export function listen(root: string, heard: () => void): () => void {
-	const mine = listeners.get(root) ?? new Set();
+export function listen(where: Place, heard: () => void): () => void {
+	const { root, disk } = placeOf(where);
+	const here = heardOn(disk);
+	const mine = here.get(root) ?? new Set();
 	mine.add(heard);
-	listeners.set(root, mine);
-	let watcher: FSWatcher | undefined;
-	try {
-		watcher = watch(root, (_kind, name) => {
-			if (!name || name === FILE) heard();
-		});
-		watcher.on("error", () => {});
-		// A doorbell is no reason for a process to stay up.
-		watcher.unref();
-	} catch {
-		// A directory that cannot be watched still hears this process.
-	}
-	// The file system's word is fast and not guaranteed — a watcher misses
-	// what lands while it is starting, and some file systems say nothing — so
-	// the file's size is also looked at now and then.
-	let size = sizeOf(root);
+	here.set(root, mine);
+	const stop = () => {
+		mine.delete(heard);
+		if (!mine.size) here.delete(root);
+	};
+	// A disk nobody else writes to is heard whole by the listeners above.
+	if (!disk.watch) return stop;
+	const unwatch = disk.watch(root, (name) => {
+		if (!name || name === FILE) heard();
+	});
+	// The disk's word is fast and not guaranteed — a watcher misses what lands
+	// while it is starting, and some file systems say nothing — so the file's
+	// size is also looked at now and then.
+	const path = join(root, FILE);
+	let size = disk.stat(path)?.size ?? 0;
 	const poll = setInterval(() => {
-		const now = sizeOf(root);
+		const now = disk.stat(path)?.size ?? 0;
 		if (now !== size) {
 			size = now;
 			heard();
 		}
 	}, POLL_MS);
-	poll.unref();
+	// A doorbell is no reason for a process to stay up.
+	poll.unref?.();
 	return () => {
-		mine.delete(heard);
-		if (!mine.size) listeners.delete(root);
-		watcher?.close();
+		stop();
+		unwatch();
 		clearInterval(poll);
 	};
 }
 
-function sizeOf(root: string): number {
-	try {
-		return statSync(join(root, FILE)).size;
-	} catch {
-		return 0;
-	}
-}
-
 /** Whole records from byte `from` on, each with where it starts, and where the last one ends. */
-function readFrom(root: string, from: number): { records: { at: number; arrival: Arrival }[]; end: number } {
-	const path = join(root, FILE);
-	if (!existsSync(path)) return { records: [], end: from };
-	const size = statSync(path).size;
-	if (size <= from) return { records: [], end: from };
-	const buffer = Buffer.alloc(size - from);
-	const fd = openSync(path, "r");
-	try {
-		readSync(fd, buffer, 0, buffer.length, from);
-	} finally {
-		closeSync(fd);
-	}
+function readFrom(ws: Workspace, from: number): { records: { at: number; arrival: Arrival }[]; end: number } {
+	const bytes = ws.disk.readFrom(join(ws.root, FILE), from);
+	if (!bytes.byteLength) return { records: [], end: from };
+	const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 	const records: { at: number; arrival: Arrival }[] = [];
 	let offset = from;
 	let start = 0;
@@ -171,7 +182,7 @@ function stateOf(ws: Workspace): InboxState {
 /** Events from byte `from` on, less any whose id was already said — read from what was seen, so those ids are known. */
 function arrivals(ws: Workspace, from: number): { events: Arrival[]; end: number } {
 	const state = stateOf(ws);
-	const { records, end } = readFrom(ws.root, state.seen);
+	const { records, end } = readFrom(ws, state.seen);
 	const known = new Set(state.ids ?? []);
 	const events: Arrival[] = [];
 	for (const { at, arrival } of records) {
@@ -217,7 +228,7 @@ export function seen(ws: Workspace, mark: number): void {
 	if (mark <= state.seen) return;
 	const ids = state.ids ?? [];
 	const known = new Set(ids);
-	for (const { at, arrival } of readFrom(ws.root, state.seen).records) {
+	for (const { at, arrival } of readFrom(ws, state.seen).records) {
 		// What came after the mark was not on that screen, and is still news.
 		if (at >= mark) break;
 		if (arrival.id && !known.has(arrival.id)) {

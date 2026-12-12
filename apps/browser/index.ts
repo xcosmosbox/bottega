@@ -328,6 +328,7 @@ export const browser: AppDef<State> = {
 	name: "browser",
 	label: "Browser",
 	about: "A web browser the agent drives, one window per tab.",
+	machine: true,
 	summary:
 		"a browser you drive: `open` a page and its tab's window shows it as elements with refs; `click`, `fill`, `type` and `press` act by ref and the window is drawn again after every step; `newtab` and `tab` for more than one page",
 	guidance:

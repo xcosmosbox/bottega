@@ -5,6 +5,16 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+- **Core reaches the world through three seams.** What it keeps is written
+  on the store's disk (`Store.disk`, the machine's files unless a host says
+  otherwise), a service is asked through `request` (`curl` on a machine,
+  `fetch` without one), and an app that needs the machine says
+  `machine: true`, which a host without one refuses. Apps reach the disk as
+  `ctx.disk`; `shared` takes it as a third argument. On a machine nothing
+  moves: the same files in the same places, the same `curl`.
+- **A session's snapshot is replaced whole.** `workspace.json` and every
+  other file core writes whole are written beside and renamed over, so a
+  write that fails leaves the last one.
 - **A step whose answer the output limit cut no longer leaves every later
   request one token to answer in.** The answer that stood carried what all of
   the step's requests cost, and pi-ai reads the last answer's usage as the

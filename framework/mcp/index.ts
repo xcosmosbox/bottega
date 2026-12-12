@@ -836,6 +836,9 @@ export function mcpApp(spec: McpSpec): AppDef<State> {
 		name,
 		label: spec.label,
 		about: spec.about,
+		// A stdio server is a program run here, and a remote one asks the
+		// person's consent through a browser that comes back to a port here.
+		machine: true,
 		summary: spec.summary,
 		...(spec.guidance ? { guidance: spec.guidance } : {}),
 		...(spec.standard ? {} : { installable: true }),

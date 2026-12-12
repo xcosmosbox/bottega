@@ -417,6 +417,7 @@ export const files: AppDef<State> = {
 	name: "files",
 	label: "Files",
 	about: "Listings and search results from the working directory.",
+	machine: true,
 	summary: "listings and search results; `ls`, `glob` and `grep` each open a window of their own",
 	guidance: `\`ls\`, \`glob\` and \`grep\` each answer in a window of their own that keeps the
 answer at the size you need; \`grep(context=N)\` answers in one call what a match

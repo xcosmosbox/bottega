@@ -113,6 +113,8 @@ export const raft: AppDef<State, typeof config> = {
 	label: "Raft",
 	about: "Your place on a Raft workspace: what waits for you there, read and answered through Raft itself.",
 	installable: true,
+	// Raft is reached through its own command-line program, run here.
+	machine: true,
 	config,
 	summary:
 		"your Raft workspace: the conversations and notices waiting for you there, read one item at a time and answered through it",
